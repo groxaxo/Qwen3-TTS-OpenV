@@ -1,0 +1,38 @@
+# Copy to ~/.config/systemd/user/opencode-qwen3tts.service and adjust the
+# Environment values or the companion EnvironmentFile for the target host.
+[Unit]
+Description=Qwen3-TTS Server (OpenVINO CPU) on :8768
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Qwen3-TTS-OpenVINO
+Environment=HOME=%h
+Environment=QWEN_OV_DIR=%h/models/Qwen3-TTS-1.7B-ov
+Environment=QWEN_TTS_HOST=0.0.0.0
+Environment=QWEN_TTS_PORT=8768
+Environment=QWEN_TTS_DEVICE=CPU
+Environment=QWEN_TTS_THREADS=8
+EnvironmentFile=-%h/.config/qwen3tts/openvino.env
+ExecStart=%h/Qwen3-TTS-OpenVINO/.venv/bin/python \
+    %h/Qwen3-TTS-OpenVINO/src/openvino/ov_server.py \
+    --ov-dir ${QWEN_OV_DIR} \
+    --port ${QWEN_TTS_PORT} \
+    --host ${QWEN_TTS_HOST} \
+    --device ${QWEN_TTS_DEVICE} \
+    --inference-num-threads ${QWEN_TTS_THREADS} \
+    --no-enable-hyper-threading
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+# Preserve the existing resource guardrails. Do not raise these values without
+# a separate capacity decision; see docs/openvino-cpu-threading.md.
+MemoryHigh=4G
+MemoryMax=6G
+MemorySwapMax=2G
+OOMPolicy=stop
+
+[Install]
+WantedBy=default.target

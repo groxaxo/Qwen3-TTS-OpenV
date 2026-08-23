@@ -202,6 +202,15 @@ class ModelLoadConfig(BaseModel):
     device: str = Field(default="CPU", description="OpenVINO device (e.g. 'CPU', 'GPU').")
     cp_device: str | None = Field(default=None, description="Override device for code predictor (e.g. 'CPU' when GPU produces NaN).")
     cp_f32: bool = Field(default=False, description="Force f32 precision for code predictor on GPU (fixes NaN with small models).")
+    inference_num_threads: int | None = Field(
+        default=None,
+        ge=1,
+        description="Maximum logical CPU threads used for inference when the target device is CPU.",
+    )
+    enable_hyper_threading: bool | None = Field(
+        default=None,
+        description="Allow OpenVINO CPU inference to use hyperthreads when the target device is CPU.",
+    )
     model_type: ModelType = Field(description="Which model variant to load.")
 
 
@@ -475,7 +484,27 @@ class OVQwen3TTS:
 
         p = Path(config.ov_dir)
         device = config.device
+        cp_device = config.cp_device or device
         core = ov.Core()
+
+        cpu_properties = {}
+        if config.inference_num_threads is not None:
+            cpu_properties["INFERENCE_NUM_THREADS"] = config.inference_num_threads
+        if config.enable_hyper_threading is not None:
+            cpu_properties["ENABLE_HYPER_THREADING"] = config.enable_hyper_threading
+
+        configured_devices = set()
+        if cpu_properties:
+            for target_device in (device, cp_device):
+                if str(target_device).upper() != "CPU" or "CPU" in configured_devices:
+                    continue
+                core.set_property("CPU", cpu_properties)
+                configured_devices.add("CPU")
+                print(
+                    "[engine] CPU requested properties "
+                    f"threads={core.get_property('CPU', 'INFERENCE_NUM_THREADS')} "
+                    f"hyper_threading={core.get_property('CPU', 'ENABLE_HYPER_THREADING')}"
+                )
 
         self.tokenizer = AutoTokenizer.from_pretrained(str(p), trust_remote_code=True)
 
@@ -489,6 +518,12 @@ class OVQwen3TTS:
 
         # Core models (all modes)
         self._text_model_c = core.compile_model(str(p / "text_model.xml"), device)
+        if "CPU" in configured_devices:
+            print(
+                "[engine] CPU compiled properties "
+                f"threads={self._text_model_c.get_property('INFERENCE_NUM_THREADS')} "
+                f"hyper_threading={self._text_model_c.get_property('ENABLE_HYPER_THREADING')}"
+            )
         self._codec_emb_c = core.compile_model(str(p / "codec_embedding.xml"), device)
         self._cp_codec_emb_c = core.compile_model(str(p / "cp_codec_embedding.xml"), device)
         self._decoder_c = core.compile_model(
@@ -498,7 +533,6 @@ class OVQwen3TTS:
 
         talker_c = core.compile_model(str(p / "talker.xml"), device)
         self._talker_req = talker_c.create_infer_request()
-        cp_device = config.cp_device or device
         cp_props = {"INFERENCE_PRECISION_HINT": "f32"} if config.cp_f32 else {}
         cp_c = core.compile_model(str(p / "code_predictor.xml"), cp_device, cp_props)
         self._cp_req = cp_c.create_infer_request()

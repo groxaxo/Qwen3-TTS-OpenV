@@ -76,7 +76,8 @@ qwen3_tts_transformers_reference/           # Embedded Transformers-based refere
     
     ├── openvino/                               # OpenVINO conversion and runtime entrypoints.
     │   ├── ov_convert.py                       # Exports PyTorch checkpoints into OpenVINO IR submodels.
-    │   └── ov_infer.py                         # Runs OpenVINO inference for supported voice modes.
+    │   ├── ov_infer.py                         # Runs OpenVINO inference for supported voice modes.
+    │   └── ov_server.py                        # OpenAI-compatible FastAPI server for OpenVINO TTS.
     
     ├── torch_functional/                       # Tensor/functional-style PyTorch implementation.
     │   ├── qwen3_tts.py                        # Functional model flow and generation logic.
@@ -110,6 +111,24 @@ Clone the repo and run
 ```
 uv sync
 ```
+
+`ov_server` (OpenAI-compatible HTTP server)
+
+The tested CPU deployment uses port `8768`, requests 8 logical threads, and
+disables hyperthreading so OpenVINO selects the 4 physical-core configuration:
+
+```bash
+uv run src/openvino/ov_server.py \
+  --ov-dir /home/op/models/Qwen3-TTS-1.7B-ov \
+  --port 8768 \
+  --host 0.0.0.0 \
+  --device CPU \
+  --inference-num-threads 8 \
+  --no-enable-hyper-threading
+```
+
+See [docs/openvino-cpu-threading.md](docs/openvino-cpu-threading.md) for the
+benchmark and service resource rationale.
 
 obtain the Qwen3-TTS pytorch models from the [hub](https://huggingface.co/collections/Qwen/qwen3-tts)
 
